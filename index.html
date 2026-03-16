@@ -1,0 +1,907 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Magma Merge - Free HTML5 Game</title>
+  <meta name="description" content="Play Magma Merge - Swipe to split the flowing magma and connect dots before the lava cools down.">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#1a0500">
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Magma Merge - Free HTML5 Game">
+  <meta property="og:description" content="Play Magma Merge - Swipe to split the flowing magma and connect dots before the lava cools down.">
+  <meta property="og:url" content="https://balinti.github.io/magma-merge/">
+  <meta property="og:image" content="https://balinti.github.io/magma-merge/og-image.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Magma Merge - Free HTML5 Game">
+  <meta name="twitter:description" content="Play Magma Merge - Swipe to split the flowing magma and connect dots before the lava cools down.">
+  <meta name="twitter:image" content="https://balinti.github.io/magma-merge/og-image.png">
+
+  <link rel="canonical" href="https://balinti.github.io/magma-merge/">
+
+  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-4099346100621490" crossorigin="anonymous"></script>
+
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      min-height: 100dvh;
+      background: radial-gradient(ellipse at 50% 30%, #2a0800 0%, #0d0200 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      color: #f0d080;
+      overflow-x: hidden;
+    }
+
+    header {
+      width: 100%;
+      max-width: 420px;
+      text-align: center;
+      padding: 6px 12px 2px;
+      font-size: 13px;
+      color: #c06020;
+      letter-spacing: 0.08em;
+      user-select: none;
+      pointer-events: none;
+    }
+
+    main {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+    }
+
+    #game-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 420px;
+      max-height: 750px;
+      aspect-ratio: 420 / 750;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: pointer;
+      border-radius: 12px;
+      box-shadow: 0 0 40px #ff500033, 0 0 80px #ff200015;
+    }
+
+    footer {
+      width: 100%;
+      max-width: 420px;
+      padding: 10px 16px 16px;
+    }
+
+    #how-to-play {
+      background: rgba(255,80,0,0.07);
+      border: 1px solid rgba(255,80,0,0.18);
+      border-radius: 8px;
+      padding: 12px 16px;
+      font-size: 12px;
+      line-height: 1.7;
+      color: #c08040;
+    }
+
+    #how-to-play h2 {
+      font-size: 13px;
+      color: #ff8040;
+      margin-bottom: 6px;
+      letter-spacing: 0.05em;
+    }
+  </style>
+</head>
+<body>
+  <header>🌋 MAGMA MERGE</header>
+
+  <main>
+    <div id="game-wrap">
+      <canvas id="c"></canvas>
+    </div>
+  </main>
+
+  <footer>
+    <section id="how-to-play" aria-label="How to play Magma Merge">
+      <h2>How to Play Magma Merge</h2>
+      <p>A lava blob falls from above. <strong>Tap or press Space</strong> to split it into two blobs that fall into the left and right craters.</p>
+      <p>Each crater shows a value (2, 4, 8, 16…). Land a blob whose value matches the crater to <strong>merge</strong> and double the crater value — building your score!</p>
+      <p>A wrong landing <strong>cools</strong> the crater (locks it temporarily). If a crater <strong>overflows</strong> or both craters are locked when a blob lands, it's <strong>Game Over</strong>.</p>
+      <p>Watch for <strong>Heavy Blobs</strong> (worth 2×) and rare <strong>Wild Blobs</strong> that match any crater. Speed and variety increase over time!</p>
+    </section>
+  </footer>
+
+  <script>
+  (() => {
+    'use strict';
+
+    // ─── Canvas setup ───────────────────────────────────────────────────────────
+    const canvas = document.getElementById('c');
+    const ctx    = canvas.getContext('2d');
+    const DPR    = window.devicePixelRatio || 1;
+
+    let W = 420, H = 750; // logical pixels
+
+    function resizeCanvas() {
+      const wrap = document.getElementById('game-wrap');
+      const rect  = wrap.getBoundingClientRect();
+      W = rect.width;
+      H = rect.height;
+      canvas.width  = W * DPR;
+      canvas.height = H * DPR;
+      canvas.style.width  = W + 'px';
+      canvas.style.height = H + 'px';
+      ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    }
+
+    resizeCanvas();
+    window.addEventListener('resize', resizeCanvas);
+
+    // ─── Constants ──────────────────────────────────────────────────────────────
+    const LS_KEY      = 'mm_best';
+    const LANE_L      = 0.25; // fraction of W
+    const LANE_R      = 0.75;
+    const CRATER_Y_F  = 0.88; // fraction of H
+    const CRATER_R    = 36;   // logical radius
+    const BLOB_R      = 20;
+    const BLOB_SPRING = 14;   // lane steering spring
+    const BLOB_DAMP   = 0.72;
+    const STACK_MAX   = 4;    // stack overflow at this count
+    const COOL_SECS   = 2.8;
+    const VALUES      = [2, 4, 8, 16, 32, 64, 128];
+    const SHAKE_DEC   = 0.85;
+    const BIG_MERGE   = 16;
+
+    // ─── Game state ─────────────────────────────────────────────────────────────
+    let state       = 'start'; // start | playing | gameover
+    let score       = 0;
+    let best        = +localStorage.getItem(LS_KEY) || 0;
+    let combo       = 0;
+    let comboMult   = 1;
+    let hue         = 20;
+    let elapsed     = 0;
+    let shakeAmt    = 0;
+    let shakeX      = 0;
+    let shakeY      = 0;
+    let gameoverReason = '';
+    let gameoverTimer  = 0;
+
+    // Craters: left=0, right=1
+    let craters = [
+      { x: 0, y: 0, value: 2, stack: 0, cooldown: 0 },
+      { x: 0, y: 0, value: 4, stack: 0, cooldown: 0 },
+    ];
+
+    // Active parent blob (unsplit)
+    let parent = null;
+    // Child blobs (post-split, falling into lanes)
+    let blobs  = [];
+    // Particles
+    let particles = [];
+    // Combo text pops
+    let pops   = [];
+
+    // Difficulty
+    let spawnDelay   = 1.2;
+    let spawnTimer   = 0;
+    let fallSpeed    = 220;
+
+    // ─── Helpers ────────────────────────────────────────────────────────────────
+    function randInt(a, b) { return a + Math.floor(Math.random() * (b - a + 1)); }
+    function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+    function lerp(a, b, t) { return a + (b - a) * t; }
+
+    function pickValue() {
+      // Early game: only low values; widen over time
+      const maxIdx = clamp(Math.floor(elapsed / 18), 0, VALUES.length - 1);
+      return VALUES[randInt(0, maxIdx)];
+    }
+
+    function blobType() {
+      const r = Math.random();
+      if (elapsed > 45 && r < 0.08) return 'wild';
+      if (elapsed > 20 && r < 0.18) return 'heavy';
+      return 'normal';
+    }
+
+    function spawnParent() {
+      const type  = blobType();
+      const val   = type === 'wild' ? 0 : pickValue();
+      parent = {
+        x: W * 0.5,
+        y: 0 - BLOB_R * 2,
+        vy: 0,
+        value: val,
+        type,
+        split: false,
+        r: type === 'heavy' ? BLOB_R * 1.4 : BLOB_R,
+        hue: hue,
+      };
+    }
+
+    function splitBlob() {
+      if (!parent || parent.split) return;
+      parent.split = true;
+
+      const base  = { x: parent.x, y: parent.y, vy: parent.vy };
+      const val   = parent.value;
+      const type  = parent.type;
+      const bHue  = parent.hue;
+
+      for (let i = 0; i < 2; i++) {
+        const lane = i === 0 ? LANE_L : LANE_R;
+        blobs.push({
+          x: parent.x,
+          y: parent.y,
+          vx: (i === 0 ? -1 : 1) * 60,
+          vy: base.vy,
+          laneX: W * lane,
+          value: val,
+          type,
+          landed: false,
+          r: type === 'heavy' ? BLOB_R * 1.15 : BLOB_R,
+          hue: bHue,
+          craterIdx: i,
+        });
+      }
+      parent = null;
+    }
+
+    function emitEmbers(x, y, n, hue) {
+      for (let i = 0; i < n; i++) {
+        const angle = Math.random() * Math.PI * 2;
+        const spd   = 40 + Math.random() * 120;
+        particles.push({
+          x, y,
+          vx: Math.cos(angle) * spd,
+          vy: Math.sin(angle) * spd - 60,
+          life: 0.6 + Math.random() * 0.5,
+          maxLife: 0.6 + Math.random() * 0.5,
+          r: 2 + Math.random() * 4,
+          hue,
+          type: 'ember',
+        });
+      }
+    }
+
+    function emitMergeBurst(x, y, hue) {
+      // Ring particles
+      const N = 18;
+      for (let i = 0; i < N; i++) {
+        const angle = (i / N) * Math.PI * 2;
+        const spd   = 80 + Math.random() * 100;
+        particles.push({
+          x, y,
+          vx: Math.cos(angle) * spd,
+          vy: Math.sin(angle) * spd,
+          life: 0.8,
+          maxLife: 0.8,
+          r: 3 + Math.random() * 5,
+          hue,
+          type: 'spark',
+        });
+      }
+      particles.push({ x, y, life: 0.5, maxLife: 0.5, r: 0, maxR: CRATER_R * 2.5, hue, type: 'ring' });
+    }
+
+    function addPop(x, y, text, col) {
+      pops.push({ x, y, text, col, life: 1.0, maxLife: 1.0, scale: 0 });
+    }
+
+    function triggerShake(amt) {
+      shakeAmt = Math.max(shakeAmt, amt);
+    }
+
+    function checkLanding(blob) {
+      const ci = blob.craterIdx;
+      const cr = craters[ci];
+      const cx = cr.x;
+      const cy = cr.y;
+      const dist = Math.hypot(blob.x - cx, blob.y - cy);
+
+      if (dist > CRATER_R * 1.6) return; // not close enough
+
+      blob.landed = true;
+      emitEmbers(blob.x, blob.y, 10, blob.hue);
+
+      if (cr.cooldown > 0) {
+        // Crater is cooled — bad landing
+        cr.stack++;
+        combo = 0;
+        comboMult = 1;
+        addPop(cx, cy - 40, 'COOLED!', '#88aaff');
+        triggerShake(4);
+        if (cr.stack >= STACK_MAX) {
+          endGame(ci === 0 ? 'Overflow Left' : 'Overflow Right');
+        }
+        return;
+      }
+
+      // Determine match
+      const blobVal = blob.type === 'wild' ? cr.value : blob.value;
+      const isHeavy = blob.type === 'heavy';
+
+      let matched = false;
+      if (blob.type === 'wild') {
+        matched = true;
+      } else if (blobVal === cr.value) {
+        matched = true;
+      }
+
+      if (matched) {
+        const newVal  = cr.value * 2;
+        cr.value      = newVal;
+        cr.stack      = 0;
+        cr.cooldown   = 0;
+        combo++;
+        comboMult = Math.min(1 + Math.floor(combo / 3), 6);
+        const pts = (isHeavy ? 2 : 1) * (blob.type === 'wild' ? 1 : comboMult) * newVal;
+        score += pts;
+        if (score > best) { best = score; localStorage.setItem(LS_KEY, best); }
+
+        emitMergeBurst(cx, cy, blob.hue);
+        if (newVal >= BIG_MERGE) triggerShake(6);
+
+        const popText = comboMult > 1 ? `×${comboMult} MERGE!` : 'MERGE!';
+        addPop(cx, cy - 50, popText, `hsl(${blob.hue},100%,70%)`);
+      } else {
+        // Wrong value — cool the crater
+        cr.cooldown = COOL_SECS;
+        cr.stack++;
+        combo = 0;
+        comboMult = 1;
+        addPop(cx, cy - 40, 'WRONG!', '#ff6644');
+        triggerShake(3);
+
+        if (cr.stack >= STACK_MAX) {
+          endGame(ci === 0 ? 'Overflow Left' : 'Overflow Right');
+          return;
+        }
+
+        // Check if both craters are locked
+        const other = craters[1 - ci];
+        if (other.cooldown > 0) {
+          endGame('Both craters cooled');
+          return;
+        }
+      }
+    }
+
+    function endGame(reason) {
+      if (state !== 'playing') return;
+      state = 'gameover';
+      gameoverReason = reason;
+      gameoverTimer  = 0;
+      triggerShake(12);
+      if (score > best) { best = score; localStorage.setItem(LS_KEY, best); }
+    }
+
+    function startGame() {
+      state    = 'playing';
+      score    = 0;
+      combo    = 0;
+      comboMult= 1;
+      elapsed  = 0;
+      hue      = 20;
+      blobs    = [];
+      particles= [];
+      pops     = [];
+      parent   = null;
+      shakeAmt = 0;
+      spawnTimer   = 0.3;
+      spawnDelay   = 1.2;
+      fallSpeed    = 220;
+      gameoverReason = '';
+      gameoverTimer  = 0;
+
+      // Reset craters
+      craters[0] = { x: W * LANE_L, y: H * CRATER_Y_F, value: 2, stack: 0, cooldown: 0 };
+      craters[1] = { x: W * LANE_R, y: H * CRATER_Y_F, value: 4, stack: 0, cooldown: 0 };
+    }
+
+    // ─── Update ─────────────────────────────────────────────────────────────────
+    function update(dt) {
+      if (state !== 'playing') return;
+      elapsed += dt;
+      hue = (hue + dt * 8) % 360;
+
+      // Difficulty ramp
+      fallSpeed  = 220 + elapsed * 5;
+      spawnDelay = Math.max(0.55, 1.2 - elapsed * 0.012);
+
+      // Crater positions (responsive)
+      craters[0].x = W * LANE_L;
+      craters[1].x = W * LANE_R;
+      craters[0].y = H * CRATER_Y_F;
+      craters[1].y = H * CRATER_Y_F;
+
+      // Crater cooldown
+      for (const cr of craters) {
+        if (cr.cooldown > 0) cr.cooldown -= dt;
+        if (cr.cooldown < 0) cr.cooldown = 0;
+      }
+
+      // Spawn timer
+      if (!parent && blobs.length === 0) {
+        spawnTimer -= dt;
+        if (spawnTimer <= 0) {
+          spawnParent();
+          spawnTimer = spawnDelay;
+        }
+      }
+
+      // Update parent blob
+      if (parent) {
+        parent.vy += 420 * dt;
+        parent.y  += parent.vy * dt;
+        parent.hue = hue;
+
+        // Auto-split if it gets too close to craters
+        if (parent.y > H * 0.62) {
+          splitBlob();
+        }
+      }
+
+      // Update child blobs
+      for (let i = blobs.length - 1; i >= 0; i--) {
+        const b = blobs[i];
+        if (b.landed) { blobs.splice(i, 1); continue; }
+
+        // Lane spring steering
+        const dx = b.laneX - b.x;
+        b.vx += dx * BLOB_SPRING;
+        b.vx *= BLOB_DAMP;
+
+        b.vy += 420 * dt;
+        b.x  += b.vx * dt;
+        b.y  += b.vy * dt;
+        b.hue = hue;
+
+        // Check landing
+        const cr = craters[b.craterIdx];
+        if (b.y >= cr.y - CRATER_R * 0.4) {
+          checkLanding(b);
+        }
+
+        // Off-screen safety
+        if (b.y > H + 60) {
+          b.landed = true;
+        }
+      }
+
+      // After all blobs land, trigger next spawn
+      if (!parent && blobs.length === 0) {
+        // timer handles this
+      }
+
+      // Particles
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.life -= dt;
+        if (p.life <= 0) { particles.splice(i, 1); continue; }
+        if (p.type !== 'ring') {
+          p.vy += 200 * dt;
+          p.x  += p.vx * dt;
+          p.y  += p.vy * dt;
+          p.vx *= 0.95;
+        }
+      }
+
+      // Pops
+      for (let i = pops.length - 1; i >= 0; i--) {
+        const p = pops[i];
+        p.life -= dt;
+        p.y    -= 40 * dt;
+        p.scale = Math.min(1, p.scale + dt * 6);
+        if (p.life <= 0) pops.splice(i, 1);
+      }
+
+      // Shake
+      if (shakeAmt > 0.2) {
+        shakeX = (Math.random() - 0.5) * shakeAmt * 2;
+        shakeY = (Math.random() - 0.5) * shakeAmt * 2;
+        shakeAmt *= SHAKE_DEC;
+      } else {
+        shakeAmt = 0; shakeX = 0; shakeY = 0;
+      }
+
+      // Gameover state
+      if (state === 'gameover') {
+        gameoverTimer += dt;
+      }
+    }
+
+    // ─── Draw helpers ───────────────────────────────────────────────────────────
+    function drawBlob(x, y, r, hue, type, value) {
+      // Outer glow (cheap: single lighter fill behind)
+      ctx.beginPath();
+      ctx.arc(x, y, r + 4, 0, Math.PI * 2);
+      ctx.fillStyle = `hsla(${hue},100%,60%,0.18)`;
+      ctx.fill();
+
+      // Main blob
+      const grad = ctx.createRadialGradient(x - r * 0.3, y - r * 0.35, r * 0.1, x, y, r);
+      grad.addColorStop(0, `hsl(${hue + 30},100%,80%)`);
+      grad.addColorStop(0.5, `hsl(${hue},100%,55%)`);
+      grad.addColorStop(1, `hsl(${hue - 20},100%,30%)`);
+
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Wild: white ring
+      if (type === 'wild') {
+        ctx.beginPath();
+        ctx.arc(x, y, r + 2, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+      // Heavy: double ring
+      if (type === 'heavy') {
+        ctx.beginPath();
+        ctx.arc(x, y, r + 3, 0, Math.PI * 2);
+        ctx.strokeStyle = `hsl(${hue + 40},100%,80%)`;
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+      }
+
+      // Value label
+      if (value > 0) {
+        ctx.fillStyle = '#fff';
+        ctx.font      = `bold ${Math.max(10, r * 0.75)}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(value, x, y);
+      } else if (type === 'wild') {
+        ctx.fillStyle = '#fff';
+        ctx.font      = `bold ${r * 0.75}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('★', x, y);
+      }
+    }
+
+    function drawCrater(cr) {
+      const { x, y, value, cooldown, stack } = cr;
+      const danger = clamp(stack / STACK_MAX, 0, 1);
+
+      // Crater bowl shadow
+      ctx.beginPath();
+      ctx.ellipse(x, y, CRATER_R + 4, CRATER_R * 0.55, 0, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(0,0,0,0.5)';
+      ctx.fill();
+
+      // Molten fill (rises with stack)
+      const fillH = CRATER_R * 0.45 * danger;
+      if (fillH > 1) {
+        const lavaGrad = ctx.createLinearGradient(x, y - fillH, x, y + CRATER_R * 0.5);
+        lavaGrad.addColorStop(0, `hsla(${hue},100%,55%,0.9)`);
+        lavaGrad.addColorStop(1, `hsla(${hue - 30},100%,30%,0.7)`);
+        ctx.beginPath();
+        ctx.ellipse(x, y + CRATER_R * 0.45 - fillH * 0.5, CRATER_R * 0.85, fillH * 0.5, 0, 0, Math.PI * 2);
+        ctx.fillStyle = lavaGrad;
+        ctx.fill();
+      }
+
+      // Crater rim
+      const rimCol = cooldown > 0
+        ? `hsl(220,80%,55%)`
+        : `hsl(${hue},85%,50%)`;
+      ctx.beginPath();
+      ctx.ellipse(x, y, CRATER_R, CRATER_R * 0.45, 0, 0, Math.PI * 2);
+      ctx.strokeStyle = rimCol;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // Cooldown arc
+      if (cooldown > 0) {
+        const frac = cooldown / COOL_SECS;
+        ctx.beginPath();
+        ctx.arc(x, y, CRATER_R + 10, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
+        ctx.strokeStyle = 'rgba(100,160,255,0.85)';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+
+        // Snowflake / cool icon
+        ctx.fillStyle = 'rgba(120,180,255,0.9)';
+        ctx.font = '14px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('❄', x, y - CRATER_R - 16);
+      }
+
+      // Value display
+      ctx.fillStyle = cooldown > 0 ? '#99bbff' : '#fff';
+      ctx.font      = `bold ${CRATER_R * 0.75}px sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(value, x, y);
+
+      // Stack indicator dots
+      if (stack > 0) {
+        for (let s = 0; s < stack; s++) {
+          ctx.beginPath();
+          ctx.arc(x - (stack - 1) * 6 + s * 12, y + CRATER_R * 0.45 + 10, 4, 0, Math.PI * 2);
+          ctx.fillStyle = danger > 0.65 ? '#ff4422' : '#ffaa44';
+          ctx.fill();
+        }
+      }
+    }
+
+    function drawParticles() {
+      for (const p of particles) {
+        const t = p.life / p.maxLife;
+        if (p.type === 'ring') {
+          const r = p.maxR * (1 - t);
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+          ctx.strokeStyle = `hsla(${p.hue},100%,70%,${t * 0.7})`;
+          ctx.lineWidth = 3;
+          ctx.stroke();
+        } else {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r * t, 0, Math.PI * 2);
+          const alpha = t * (p.type === 'spark' ? 0.9 : 0.8);
+          ctx.fillStyle = `hsla(${p.hue},100%,65%,${alpha})`;
+          ctx.fill();
+        }
+      }
+    }
+
+    function drawPops() {
+      for (const p of pops) {
+        const t = p.life / p.maxLife;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.scale(p.scale, p.scale);
+        ctx.globalAlpha = Math.min(1, t * 2);
+        ctx.fillStyle   = p.col;
+        ctx.font        = 'bold 18px sans-serif';
+        ctx.textAlign   = 'center';
+        ctx.textBaseline= 'middle';
+        ctx.fillText(p.text, 0, 0);
+        ctx.restore();
+      }
+    }
+
+    function drawHUD() {
+      // Score
+      ctx.fillStyle = '#fff';
+      ctx.font      = 'bold 28px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      ctx.fillText(score, W * 0.5, 14);
+
+      ctx.fillStyle = 'rgba(255,255,255,0.4)';
+      ctx.font      = '13px sans-serif';
+      ctx.fillText(`BEST ${best}`, W * 0.5, 46);
+
+      // Combo
+      if (comboMult > 1) {
+        ctx.fillStyle = `hsl(${hue},100%,70%)`;
+        ctx.font      = `bold 16px sans-serif`;
+        ctx.textAlign = 'right';
+        ctx.fillText(`×${comboMult} COMBO`, W - 12, 14);
+      }
+
+      // Elapsed (faint)
+      ctx.fillStyle = 'rgba(255,160,80,0.3)';
+      ctx.font      = '11px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(`${Math.floor(elapsed)}s`, 10, 14);
+    }
+
+    function drawStartScreen() {
+      // Dark overlay
+      ctx.fillStyle = 'rgba(10,2,0,0.82)';
+      ctx.fillRect(0, 0, W, H);
+
+      // Title
+      const titleHue = (hue) % 360;
+      ctx.fillStyle   = `hsl(${titleHue},100%,65%)`;
+      ctx.font        = 'bold 42px sans-serif';
+      ctx.textAlign   = 'center';
+      ctx.textBaseline= 'middle';
+      ctx.fillText('🌋 MAGMA', W * 0.5, H * 0.35);
+      ctx.fillStyle   = `hsl(${(titleHue + 30) % 360},100%,60%)`;
+      ctx.font        = 'bold 48px sans-serif';
+      ctx.fillText('MERGE', W * 0.5, H * 0.42);
+
+      // Subtitle
+      ctx.fillStyle = 'rgba(255,200,100,0.8)';
+      ctx.font      = '16px sans-serif';
+      ctx.fillText('Tap to split the lava blob', W * 0.5, H * 0.52);
+      ctx.fillText('Match crater values to merge!', W * 0.5, H * 0.56);
+
+      // Mini crater demo
+      const demoY = H * 0.68;
+      [W * 0.32, W * 0.68].forEach((dx, i) => {
+        ctx.beginPath();
+        ctx.ellipse(dx, demoY, 30, 14, 0, 0, Math.PI * 2);
+        ctx.strokeStyle = `hsl(${titleHue + i * 40},90%,55%)`;
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+        ctx.fillStyle = '#fff';
+        ctx.font = 'bold 16px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(i === 0 ? '2' : '4', dx, demoY);
+      });
+
+      // Tap prompt
+      ctx.fillStyle = `hsla(${titleHue},100%,75%,${0.6 + 0.4 * Math.sin(elapsed * 3)})`;
+      ctx.font      = 'bold 20px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('TAP TO START', W * 0.5, H * 0.8);
+
+      if (best > 0) {
+        ctx.fillStyle = 'rgba(255,200,100,0.55)';
+        ctx.font      = '14px sans-serif';
+        ctx.fillText(`Best: ${best}`, W * 0.5, H * 0.87);
+      }
+    }
+
+    function drawGameOver() {
+      ctx.fillStyle = 'rgba(8,1,0,0.85)';
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.fillStyle = '#ff4422';
+      ctx.font      = 'bold 38px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('GAME OVER', W * 0.5, H * 0.3);
+
+      ctx.fillStyle = 'rgba(255,160,80,0.85)';
+      ctx.font      = '18px sans-serif';
+      ctx.fillText(gameoverReason, W * 0.5, H * 0.38);
+
+      ctx.fillStyle = '#fff';
+      ctx.font      = 'bold 32px sans-serif';
+      ctx.fillText(score, W * 0.5, H * 0.48);
+
+      ctx.fillStyle = 'rgba(255,200,100,0.6)';
+      ctx.font      = '14px sans-serif';
+      ctx.fillText(`Best: ${best}`, W * 0.5, H * 0.555);
+
+      if (gameoverTimer > 0.8) {
+        ctx.fillStyle = `hsla(${hue},100%,72%,${0.6 + 0.4 * Math.sin(elapsed * 3)})`;
+        ctx.font      = 'bold 20px sans-serif';
+        ctx.fillText('TAP TO PLAY AGAIN', W * 0.5, H * 0.72);
+      }
+    }
+
+    // ─── Render ─────────────────────────────────────────────────────────────────
+    function draw() {
+      ctx.clearRect(0, 0, W, H);
+
+      // Background gradient
+      const bg = ctx.createLinearGradient(0, 0, 0, H);
+      bg.addColorStop(0, `hsl(${hue - 10},80%,5%)`);
+      bg.addColorStop(1, `hsl(${hue + 10},90%,8%)`);
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.save();
+      ctx.translate(shakeX, shakeY);
+
+      if (state === 'playing') {
+        // Lane guides (faint dashed)
+        ctx.setLineDash([6, 10]);
+        ctx.strokeStyle = 'rgba(255,100,30,0.12)';
+        ctx.lineWidth = 1.5;
+        for (const lx of [W * LANE_L, W * LANE_R]) {
+          ctx.beginPath();
+          ctx.moveTo(lx, 60);
+          ctx.lineTo(lx, H * 0.82);
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+
+        // Craters
+        for (const cr of craters) drawCrater(cr);
+
+        // Parent blob
+        if (parent) {
+          drawBlob(parent.x, parent.y, parent.r, parent.hue, parent.type, parent.value);
+          // Tap hint arrow
+          const pulse = 0.5 + 0.5 * Math.sin(elapsed * 4);
+          ctx.fillStyle = `hsla(60,100%,80%,${pulse * 0.6})`;
+          ctx.font = '22px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('👆', parent.x, parent.y - parent.r - 22);
+        }
+
+        // Child blobs
+        for (const b of blobs) {
+          if (!b.landed) drawBlob(b.x, b.y, b.r, b.hue, b.type, b.value);
+        }
+
+        drawParticles();
+        drawPops();
+        drawHUD();
+      } else if (state === 'start') {
+        drawStartScreen();
+      } else if (state === 'gameover') {
+        // Still draw craters/blobs in background
+        for (const cr of craters) drawCrater(cr);
+        drawParticles();
+        drawGameOver();
+      }
+
+      ctx.restore();
+    }
+
+    // ─── Game loop ───────────────────────────────────────────────────────────────
+    let lastTime = 0;
+    function loop(ts) {
+      const dt = clamp((ts - lastTime) / 1000, 0, 0.033);
+      lastTime  = ts;
+
+      // Always tick hue & shake for screens
+      hue = (hue + dt * 8) % 360;
+      if (shakeAmt > 0.2) {
+        shakeX = (Math.random() - 0.5) * shakeAmt * 2;
+        shakeY = (Math.random() - 0.5) * shakeAmt * 2;
+        shakeAmt *= SHAKE_DEC;
+      }
+
+      if (state === 'playing') {
+        // move hue / shake out of update to avoid double-tick
+        // elapsed handled in update
+        update(dt);
+      } else {
+        elapsed += dt;
+      }
+
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    function handleInput() {
+      if (state === 'start') {
+        startGame();
+        return;
+      }
+      if (state === 'gameover') {
+        if (gameoverTimer > 0.8) startGame();
+        return;
+      }
+      if (state === 'playing') {
+        if (parent && !parent.split) {
+          splitBlob();
+        }
+      }
+    }
+
+    canvas.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      handleInput();
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.code === 'Space' || e.code === 'Enter') {
+        e.preventDefault();
+        handleInput();
+      }
+    });
+
+    requestAnimationFrame((ts) => { lastTime = ts; loop(ts); });
+  })();
+  </script>
+</body>
+</html>
